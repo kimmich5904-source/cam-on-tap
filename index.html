@@ -23,8 +23,11 @@
   .badge.busy { background:rgba(79,140,255,.85); }
   .badge.ok { background:rgba(47,191,113,.85); }
   .badge.warn { background:rgba(240,160,32,.9); }
+  .big-ans { position:absolute; left:8px; right:8px; bottom:8px; padding:10px 14px; border-radius:12px; background:rgba(0,0,0,.72);
+    color:var(--ok); font-size:clamp(28px,9vw,56px); font-weight:800; line-height:1.15; text-align:center; word-break:break-word; transition:opacity .2s; }
+  .big-ans.old { opacity:.35; }
   #answer .q { color:var(--muted); font-size:14px; white-space:pre-wrap; }
-  #answer .a { font-size:22px; font-weight:700; margin:8px 0; color:var(--ok); }
+  #answer .a { font-size:30px; font-weight:700; margin:8px 0; color:var(--ok); }
   #answer .e { font-size:15px; line-height:1.5; white-space:pre-wrap; }
   .muted { color:var(--muted); font-size:13px; }
   details summary { cursor:pointer; color:var(--muted); }
@@ -40,6 +43,7 @@
     <div class="video-wrap">
       <video id="video" playsinline muted autoplay></video>
       <div class="badge" id="status">Chưa bật camera</div>
+      <div class="big-ans" id="bigAns" hidden></div>
     </div>
   </div>
 
@@ -261,6 +265,7 @@ async function analyze(thumb, force) {
   busy = true;
   lastSentFrame = thumb;
   setStatus('🤖 Đang đọc câu hỏi…', 'busy');
+  $('bigAns').classList.add('old');
   const model = $('model').value.trim() || 'gpt-4.1';
   const lang = $('lang').value;
   const body = {
@@ -312,6 +317,7 @@ async function analyze(thumb, force) {
     if (!pauseUntil || pauseUntil < Date.now()) pauseUntil = Date.now() + 8000; // network error
     lastSentFrame = null; // allow retry after the wait
   } finally {
+    $('bigAns').classList.remove('old');
     busy = false; stableCount = 0;
   }
 }
@@ -327,7 +333,10 @@ function showAnswer(o) {
     (o.evidence ? `<div class="e"><i>“${esc(o.evidence)}”</i></div>` : '') +
     `<div class="e" style="margin-top:6px">${esc(o.explanation)}</div>` +
     (o.tip ? `<div class="muted" style="margin-top:6px">💡 ${esc(o.tip)}</div>` : '') + `</div>`;
-  if (hide) $('reveal').onclick = () => { $('sol').hidden = false; $('reveal').remove(); };
+  const ov = $('bigAns');
+  ov.hidden = false;
+  ov.textContent = hide ? '❓ Bấm "Xem đáp án"' : o.answer;
+  if (hide) $('reveal').onclick = () => { $('sol').hidden = false; $('reveal').remove(); ov.textContent = o.answer; };
   hist.unshift(o);
   $('histCount').textContent = hist.length;
   $('history').innerHTML = hist.map(h => `<div class="item"><b>${esc(h.answer)}</b> · ${esc(h.question)}<div class="muted">${esc(h.explanation)}</div></div>`).join('');
