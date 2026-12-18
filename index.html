@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cam Ôn Tập – AI Vision</title>
+<style>
+  :root { --bg:#0f1115; --card:#181b22; --line:#2a2f3a; --text:#e8eaf0; --muted:#9aa3b2; --accent:#4f8cff; --ok:#2fbf71; --warn:#f0a020; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:760px; margin:0 auto; padding:12px; }
+  h1 { font-size:18px; margin:4px 0 10px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; margin-bottom:12px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  input, select, button { font:inherit; color:var(--text); background:#11141a; border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:16px; } /* 16px stops iOS zooming in on focus */
+  button { min-height:44px; }
+  input[type=password], input[type=text] { flex:1; min-width:180px; }
+  button { cursor:pointer; background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button.secondary { background:#11141a; border-color:var(--line); color:var(--text); }
+  .video-wrap { position:relative; border-radius:12px; overflow:hidden; background:#000; aspect-ratio:4/3; }
+  video { width:100%; height:100%; object-fit:contain; display:block; } /* show the whole frame the AI receives */
+  .badge { position:absolute; top:8px; left:8px; padding:4px 10px; border-radius:999px; font-size:13px; background:rgba(0,0,0,.65); }
+  .badge.busy { background:rgba(79,140,255,.85); }
+  .badge.ok { background:rgba(47,191,113,.85); }
+  .badge.warn { background:rgba(240,160,32,.9); }
+  #answer .q { color:var(--muted); font-size:14px; white-space:pre-wrap; }
+  #answer .a { font-size:22px; font-weight:700; margin:8px 0; color:var(--ok); }
+  #answer .e { font-size:15px; line-height:1.5; white-space:pre-wrap; }
+  .muted { color:var(--muted); font-size:13px; }
+  details summary { cursor:pointer; color:var(--muted); }
+  #history .item { border-top:1px solid var(--line); padding:8px 0; font-size:14px; }
+  label { font-size:13px; color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>📷 Cam Ôn Tập: AI đọc câu hỏi và giải thích</h1>
+
+  <div class="card">
+    <div class="video-wrap">
+      <video id="video" playsinline muted autoplay></video>
+      <div class="badge" id="status">Chưa bật camera</div>
+    </div>
+  </div>
+
+  <div class="card" id="answer">
+    <div class="muted">Đáp án và giải thích sẽ hiện ở đây. Lần đầu dùng: dán API key ở cuối trang rồi bấm Bật camera.</div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="margin-top:10px">
+      <button id="startBtn">▶ Bật camera</button>
+      <button class="secondary" id="flipBtn">🔄 Đổi camera</button>
+      <button class="secondary" id="pauseBtn">⏸ Tạm dừng</button>
+      <button class="secondary" id="askNow">⚡ Hỏi ngay</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <select id="camSel" style="flex:1;min-width:180px"><option value="">Camera: tự chọn</option></select>
+      <button class="secondary" id="wideBtn">0.5x</button>
+    </div>
+    <div class="row" id="zoomRow" style="margin-top:8px;display:none">
+      <label style="flex:1">Zoom <span id="zoomVal"></span><br><input id="zoom" type="range" style="width:100%"></label>
+    </div>
+    <p class="muted">Giữ câu hỏi đứng yên trong khung khoảng 1 giây. Khi bạn chuyển sang câu mới, app tự nhận ra và giải lại, không cần bấm gì.</p>
+  </div>
+
+  <div class="card">
+    <details>
+      <summary>Lịch sử ôn tập (<span id="histCount">0</span>)</summary>
+      <div id="history"></div>
+    </details>
+  </div>
+  <div class="card" id="setup">
+    <div class="row">
+      <input id="apiKey" type="password" placeholder="Dán OpenAI API key (sk-...)" autocomplete="off">
+      <button class="secondary" id="saveKey">Lưu key</button>
+    </div>
+    <p class="muted">Key chỉ lưu trong trình duyệt của bạn (localStorage) và chỉ gửi thẳng tới api.openai.com.</p>
+    <details>
+      <summary>Cài đặt nâng cao</summary>
+      <div class="row" style="margin-top:8px">
+        <label>Model <input id="model" type="text" value="gpt-4.1" style="min-width:140px"></label>
+        <label>Độ nhạy đổi câu
+          <select id="sens">
+            <option value="0.004">Cao</option>
+            <option value="0.012" selected>Vừa</option>
+            <option value="0.035">Thấp</option>
+          </select>
+        </label>
+        <label><input type="checkbox" id="hideAns"> Che đáp án, bấm mới xem</label>
+        <label>Ngôn ngữ giải thích
+          <select id="lang">
+            <option value="tiếng Việt" selected>Tiếng Việt</option>
+            <option value="English">English</option>
+          </select>
+        </label>
+      </div>
+      <p class="muted">Gợi ý model có đọc ảnh: gpt-4.1 (mặc định, nhanh và đọc hiểu tốt), gpt-4.1-mini (rẻ hơn), gpt-5-mini hoặc gpt-5 (suy luận kỹ nhất nhưng chậm hơn).</p>
+    </details>
+  </div>
+
+</main>
+
+<canvas id="small" width="128" height="96" style="display:none"></canvas>
+<canvas id="big" style="display:none"></canvas>
+
+<script>
+const $ = id => document.getElementById(id);
+const video = $('video'), statusEl = $('status');
+const small = $('small'), sctx = small.getContext('2d', { willReadFrequently: true });
+const big = $('big'), bctx = big.getContext('2d');
+
+$('apiKey').value = localStorage.getItem('oa_key') || '';
+$('model').value = localStorage.getItem('oa_model') || 'gpt-4.1';
+$('apiKey').oninput = () => { pauseUntil = 0; };
+$('saveKey').onclick = () => { localStorage.setItem('oa_key', $('apiKey').value.trim()); pauseUntil = 0; setStatus('Đã lưu key', 'ok'); };
+try{const hv=localStorage.getItem('hide_ans');if(hv)$('hideAns').checked=hv==='1'}catch{}
+$('hideAns').onchange=()=>localStorage.setItem('hide_ans',$('hideAns').checked?'1':'0');
+$('model').onchange = () => localStorage.setItem('oa_model', $('model').value.trim());
+
+let deviceId = localStorage.getItem('cam_id') || '';
+let stream = null, facing = 'environment', paused = false, busy = false;
+let prevFrame = null;      // previous sampled thumbnail
+let stableCount = 0;       // consecutive stable samples
+let lastSentFrame = null;  // thumbnail of last frame sent to AI
+let lastQuestion = '';
+let pauseUntil = 0;         // wait after an API error instead of retrying every second
+const SAMPLE_MS = 400, STABLE_NEEDED = 3; // ~1.2s still → treat as ready
+
+function setStatus(text, cls = '') { statusEl.textContent = text; statusEl.className = 'badge ' + cls; }
+
+async function startCam() {
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+    setStatus('Trình duyệt chặn camera: hãy mở link https:// bằng Safari, không mở trong app khác', 'warn'); return;
+  }
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: Object.assign(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: facing },
+                           { width: { ideal: 1920 }, height: { ideal: 1080 } }), audio: false
+    });
+    video.srcObject = stream;
+    stream.getVideoTracks()[0].onended = () => setStatus('Camera bị ngắt, bấm Bật camera lại', 'warn');
+    await video.play();
+    await listCams();
+    setupZoom();
+    keepAwake();
+    setStatus('Đang quét… giữ câu hỏi trong khung');
+  } catch (e) {
+    if (deviceId) { deviceId = ''; localStorage.removeItem('cam_id'); return startCam(); }
+    setStatus('Không mở được camera: ' + e.message, 'warn');
+  }
+}
+$('startBtn').onclick = startCam;
+
+// Keep the phone screen on while studying (iOS 16.4+, Chrome); ignored where unsupported
+let wakeLock = null;
+async function keepAwake() {
+  try { if ('wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.onrelease = () => { wakeLock = null; }; } } catch {}
+}
+// iOS stops the camera when Safari goes to the background or the phone locks: restart it on return
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !stream) return;
+  const t = stream.getVideoTracks()[0];
+  if (!t || t.readyState === 'ended' || t.muted) startCam(); else { keepAwake(); video.play().catch(() => {}); }
+});
+$('flipBtn').onclick = () => { facing = facing === 'environment' ? 'user' : 'environment'; deviceId = ''; localStorage.removeItem('cam_id'); startCam(); };
+
+// List cameras (labels only appear after camera permission is granted)
+async function listCams() {
+  const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+  const cur = stream?.getVideoTracks()[0]?.getSettings().deviceId;
+  $('camSel').innerHTML = '<option value="">Camera: tự chọn</option>' + cams.map((c, i) =>
+    `<option value="${esc(c.deviceId)}" ${c.deviceId === cur ? 'selected' : ''}>${esc(c.label || 'Camera ' + (i + 1))}</option>`).join('');
+  return cams;
+}
+$('camSel').onchange = () => { deviceId = $('camSel').value; localStorage.setItem('cam_id', deviceId); startCam(); };
+
+// 0.5x: prefer a lens labelled ultra wide; otherwise zoom out as far as the camera allows
+const WIDE_RE = /ultra|siêu rộng|0[.,]5|wide angle/i;
+$('wideBtn').onclick = async () => {
+  if (!stream) await startCam();
+  const cams = await listCams();
+  const wide = cams.find(c => WIDE_RE.test(c.label) && !/front|trước/i.test(c.label));
+  if (wide) {
+    deviceId = wide.deviceId; localStorage.setItem('cam_id', deviceId);
+    await startCam(); setStatus('Đang dùng camera góc siêu rộng (0.5x)', 'ok'); return;
+  }
+  const t = stream?.getVideoTracks()[0], caps = t?.getCapabilities?.() || {};
+  if (caps.zoom) {
+    await t.applyConstraints({ advanced: [{ zoom: caps.zoom.min }] });
+    $('zoom').value = caps.zoom.min; $('zoomVal').textContent = caps.zoom.min + 'x';
+    setStatus('Đã zoom ra mức nhỏ nhất máy cho phép (' + caps.zoom.min + 'x)', 'ok');
+  } else {
+    setStatus('Trình duyệt này không cho chọn ống 0.5x. Hãy thử chọn trong danh sách camera.', 'warn');
+  }
+};
+
+function setupZoom() {
+  const t = stream.getVideoTracks()[0], caps = t.getCapabilities?.() || {};
+  if (!caps.zoom) { $('zoomRow').style.display = 'none'; return; }
+  const z = $('zoom');
+  z.min = caps.zoom.min; z.max = caps.zoom.max; z.step = caps.zoom.step || 0.1;
+  z.value = t.getSettings().zoom || caps.zoom.min;
+  $('zoomVal').textContent = (+z.value).toFixed(1) + 'x';
+  $('zoomRow').style.display = '';
+  z.oninput = () => { t.applyConstraints({ advanced: [{ zoom: +z.value }] }); $('zoomVal').textContent = (+z.value).toFixed(1) + 'x'; };
+}
+$('pauseBtn').onclick = () => {
+  paused = !paused;
+  $('pauseBtn').textContent = paused ? '▶ Tiếp tục' : '⏸ Tạm dừng';
+  setStatus(paused ? 'Tạm dừng' : 'Đang quét…');
+};
+$('askNow').onclick = () => { if (stream && !busy) analyze(sampleThumb(), true); };
+
+// Grayscale 128x96 thumbnail for cheap change detection
+const TW = 128, TH = 96;
+function sampleThumb() {
+  sctx.drawImage(video, 0, 0, TW, TH);
+  const d = sctx.getImageData(0, 0, TW, TH).data;
+  const g = new Uint8Array(TW * TH);
+  for (let i = 0, j = 0; i < d.length; i += 4, j++) g[j] = (d[i] * 0.299 + d[i+1] * 0.587 + d[i+2] * 0.114) | 0;
+  return g;
+}
+// Share of pixels that clearly changed. Catches a new statement under the same passage,
+// where only a few lines of text differ and the average difference stays small.
+function changedRatio(a, b) {
+  let n = 0; for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 28) n++; return n / a.length;
+}
+function diff(a, b) { // mean absolute difference 0..255
+  let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]); return s / a.length;
+}
+
+setInterval(() => {
+  if (!stream || paused || busy || video.readyState < 2 || Date.now() < pauseUntil) return;
+  const cur = sampleThumb();
+  const sens = +$('sens').value;
+  if (prevFrame) {
+    const motion = diff(cur, prevFrame);
+    stableCount = motion < 4 ? stableCount + 1 : 0;
+    if (motion >= 4) setStatus('Đang di chuyển…');
+  }
+  prevFrame = cur;
+  if (stableCount >= STABLE_NEEDED) {
+    const changed = !lastSentFrame || changedRatio(cur, lastSentFrame) > sens;
+    if (changed) analyze(cur, false);
+  }
+}, SAMPLE_MS);
+
+function grabJpeg() {
+  const maxW = 1280, scale = Math.min(1, maxW / video.videoWidth);
+  big.width = Math.round(video.videoWidth * scale);
+  big.height = Math.round(video.videoHeight * scale);
+  bctx.drawImage(video, 0, 0, big.width, big.height);
+  return big.toDataURL('image/jpeg', 0.8);
+}
+
+async function analyze(thumb, force) {
+  const key = $('apiKey').value.trim() || localStorage.getItem('oa_key');
+  if (!key) { setStatus('Cần nhập OpenAI API key', 'warn'); return; }
+  busy = true;
+  lastSentFrame = thumb;
+  setStatus('🤖 Đang đọc câu hỏi…', 'busy');
+  const model = $('model').value.trim() || 'gpt-4.1';
+  const lang = $('lang').value;
+  const body = {
+    model,
+    response_format: { type: 'json_object' },
+    messages: [
+      { role: 'system', content:
+        `You are a tutor helping a learner practise English verbal reasoning and critical thinking. ` +
+        `The image is a camera photo (often of a screen) that may show a question: a reading passage with a statement (True / False / Cannot Say), ` +
+        `or a critical-thinking item (inference, recognising assumptions, deduction, interpretation, evaluating arguments as strong/weak), or any other quiz question. ` +
+        `If several questions are visible, pick the one that is highlighted, selected, or most central. Read the passage carefully; ignore glare and blur where possible.\n` +
+        `Rules for verbal reasoning: use ONLY the information in the passage, never outside knowledge. TRUE = follows from the passage. FALSE = contradicts the passage. ` +
+        `CANNOT SAY = the passage does not give enough information. Watch for absolute words (all, always, only, never) vs hedged words (some, may, often).\n` +
+        `Critical thinking: Inference (True / Probably true / Insufficient data / Probably false / False), Assumption (made / not made), ` +
+        `Deduction (follows / does not follow), Interpretation (conclusion follows beyond reasonable doubt or not), Arguments (strong = important AND directly relevant).\n` +
+        `Return ONE JSON object only: {"has_question": boolean, "question_type": "short type, e.g. True/False/Cannot Say", ` +
+        `"question": "the statement or question, copied in English", "answer": "the answer, e.g. FALSE or B. ...", ` +
+        `"evidence": "the exact words from the passage that decide it, quoted in English, or empty", ` +
+        `"explanation": "2-5 short steps explaining why, and why the tempting wrong option is wrong", "tip": "one short reusable tip for this question type"}. ` +
+        `If the text is too blurry or there is no question, return {"has_question": false}. Write explanation and tip in ${lang}; keep question and evidence in English.` },
+      { role: 'user', content: [
+        { type: 'text', text: 'Read the question in this image and explain the answer.' },
+        { type: 'image_url', image_url: { url: grabJpeg(), detail: 'high' } }
+      ] }
+    ]
+  };
+  if (/^(gpt-5|o\d)/.test(model)) body.reasoning_effort = 'low';
+  try {
+    const res = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
+      body: JSON.stringify(body)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      // Wrong key or no credit: stop until the key is changed; other errors: wait 8 s
+      pauseUntil = Date.now() + (res.status === 401 || res.status === 429 && /quota/i.test(data.error?.message || '') ? 1e12 : 8000);
+      throw new Error(data.error?.message || 'HTTP ' + res.status);
+    }
+    const out = JSON.parse(data.choices[0].message.content);
+    if (!out.has_question) { setStatus('Không thấy câu hỏi rõ, thử đưa gần hơn', 'warn'); if (!force) lastSentFrame = thumb; return; }
+    const norm = q => String(q || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    if (!force && out.question && norm(out.question) === norm(lastQuestion)) { setStatus('Vẫn là câu cũ', 'ok'); return; }
+    lastQuestion = out.question || '';
+    showAnswer(out);
+    setStatus('✅ Đã trả lời. Chuyển câu mới để tiếp tục', 'ok');
+  } catch (e) {
+    setStatus('Lỗi: ' + e.message, 'warn');
+    if (!pauseUntil || pauseUntil < Date.now()) pauseUntil = Date.now() + 8000; // network error
+    lastSentFrame = null; // allow retry after the wait
+  } finally {
+    busy = false; stableCount = 0;
+  }
+}
+
+function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+const hist = [];
+function showAnswer(o) {
+  const hide = $('hideAns').checked;
+  $('answer').innerHTML =
+    `<div class="muted">${esc(o.question_type)}</div><div class="q">❓ ${esc(o.question)}</div>` +
+    (hide ? `<button id="reveal" style="margin:8px 0">Xem đáp án</button>` : '') +
+    `<div id="sol" ${hide ? 'hidden' : ''}><div class="a">👉 ${esc(o.answer)}</div>` +
+    (o.evidence ? `<div class="e"><i>“${esc(o.evidence)}”</i></div>` : '') +
+    `<div class="e" style="margin-top:6px">${esc(o.explanation)}</div>` +
+    (o.tip ? `<div class="muted" style="margin-top:6px">💡 ${esc(o.tip)}</div>` : '') + `</div>`;
+  if (hide) $('reveal').onclick = () => { $('sol').hidden = false; $('reveal').remove(); };
+  hist.unshift(o);
+  $('histCount').textContent = hist.length;
+  $('history').innerHTML = hist.map(h => `<div class="item"><b>${esc(h.answer)}</b> · ${esc(h.question)}<div class="muted">${esc(h.explanation)}</div></div>`).join('');
+}
+</script>
+</body>
+</html>
